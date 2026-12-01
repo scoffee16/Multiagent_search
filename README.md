@@ -143,25 +143,20 @@ LLM_QWEN_MAX=deepseek-chat
 TAVILY_API_KEY=tvly-xxxxxxxxxxxxxxxx
 ```
 
-### 3. 启动
+### 3. 启动与接口说明
 
 ```bash
 python api/server.py
 ```
 
-- 浏览器访问 `http://127.0.0.1:8010` — 内置调试页面，支持多会话标签页；
-- 访问 `http://127.0.0.1:8010/docs` 可用 Swagger 直接调 API；
-- 服务监听 8010 端口。本地访问建议用 `127.0.0.1` 而不是 `0.0.0.0`，并把 `localhost;127.0.0.1;::1` 加入系统代理绕行列表，否则容易出现「终端没有请求日志、浏览器也打不开」的情况。
+- 前端调试页面源码：[api/static/index.html](https://github.com/scoffee16/Multiagent_search/blob/main/api/static/index.html)（支持多会话标签页）
+- FastAPI 路由与接口定义：[api/server.py](https://github.com/scoffee16/Multiagent_search/blob/main/api/server.py)
+- 项目完整仓库地址：<https://github.com/scoffee16/Multiagent_search>
 
-### 4. 试一试
+### 4. 接口调用说明
 
-```bash
-curl -X POST http://127.0.0.1:8010/api/task \
-  -H "Content-Type: application/json" \
-  -d '{"query": "统计一下最近一批订单的品类占比"}'
-```
-
-WebSocket 实时进度：`ws://127.0.0.1:8010/ws/{返回的 thread_id}`
+- 任务提交接口实现（`POST /api/task`）：[api/server.py#L82](https://github.com/scoffee16/Multiagent_search/blob/main/api/server.py#L82)
+- WebSocket 实时进度推送实现（`WS /ws/{thread_id}`）：[api/monitor.py](https://github.com/scoffee16/Multiagent_search/blob/main/api/monitor.py)
 
 ### HTTP 接口一览
 
@@ -363,7 +358,7 @@ python evals/intent_eval.py        # 写 evals/intent_report.md / .json
 
 | 指标 | 结果 |
 | --- | --- |
-| 通过率 | **5/5（100%）**（修复前 4/5，详见 `docs/memory-design.md` §9） |
+| 通过率 | **5/5（100%）**（修复前 4/5，详见 [docs/memory-design.md](https://github.com/scoffee16/Multiagent_search/blob/main/docs/memory-design.md) §9） |
 | 记忆写入 | **5/5** 组可在会话 A 后通过 `/api/memory` 查到 |
 | 耗时 | 会话 A 平均 9.6s，会话 B 平均 39.7s |
 
@@ -400,7 +395,7 @@ lint 分两道闸：全仓只拦 E9/F63/F7/F82 这类真错误，新代码（`te
 - [x] 长期记忆子系统（写入 / 召回 / 注入 / 维护）与跨会话评测
 - [x] 流式 token 输出与阶段耗时埋点（首字延迟、P50/P95、`/api/metrics`）
 - [x] 上下文预算管理（记忆 / 槽位 / 历史 / 工具输出分别限流）
-- [x] 设计决策文档与需求映射清单（`docs/design-decisions.md`、`docs/requirements-p0-p1.md`）
+- [x] 设计决策文档与需求映射清单（[docs/design-decisions.md](https://github.com/scoffee16/Multiagent_search/blob/main/docs/design-decisions.md)、[docs/requirements-p0-p1.md](https://github.com/scoffee16/Multiagent_search/blob/main/docs/requirements-p0-p1.md)）
 - [ ] JWT 登录与多用户配额
 - [ ] 人工审批节点（LangGraph interrupt），敏感操作需确认
 - [ ] 报告归档与会话历史管理
