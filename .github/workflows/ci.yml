@@ -30,11 +30,11 @@ jobs:
       - name: Ruff check (repo-wide hard errors)
         run: ruff check . --select E9,F63,F7,F82
 
-      - name: "Ruff check (new code: tests + evals)"
-        run: ruff check tests evals
+      - name: "Ruff check (new code: tests + evals + engine + sim)"
+        run: ruff check tests evals engine sim
 
       - name: Ruff format check (new code)
-        run: ruff format --check tests evals
+        run: ruff format --check tests evals engine sim
 
   # ============================================
   # 语法检查（不装依赖，compile 只需要解释器）
@@ -51,7 +51,7 @@ jobs:
           python-version: "3.12"
 
       - name: Check syntax (compile all .py files)
-        run: python -m compileall agent api tools utils evals tests
+        run: python -m compileall agent api tools utils engine sim evals tests
 
   # ============================================
   # 单元测试
@@ -86,7 +86,9 @@ jobs:
             langchain-core \
             mysql-connector-python \
             tavily-python \
-            python-dotenv
+            python-dotenv \
+            pyyaml \
+            sqlalchemy
 
       - name: Run tests
         run: pytest -q

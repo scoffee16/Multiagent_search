@@ -1,0 +1,74 @@
+# B2B 经营异动巡检与规则前置配置
+# 修改阈值、新增必填表字段均在此文件维护，无需修改核心 Python 代码。
+
+version: "1.0"
+
+health_check:
+  # 上游 ETL 同步时间滞后窗口结束超过该分钟数，判定为 ETL_DELAY（假空表保护）
+  max_etl_lag_minutes: 30
+  watermark_tables: ["orders", "settlements"]
+  required_columns:
+    orders:
+      - "tenant_id"
+      - "order_no"
+      - "sku_code"
+      - "category"
+      - "total_amount"
+      - "paid_amount"
+      - "warehouse_id"
+      - "status"
+      - "is_test"
+      - "created_at"
+    settlements:
+      - "tenant_id"
+      - "settle_id"
+      - "order_no"
+      - "platform_sku"
+      - "channel"
+      - "net_settle_amount"
+      - "status"
+      - "settled_at"
+    sku_mapping:
+      - "tenant_id"
+      - "channel"
+      - "platform_sku"
+      - "erp_sku"
+    wms_logistics:
+      - "tenant_id"
+      - "warehouse_id"
+      - "erp_sku"
+      - "order_no"
+      - "ship_status"
+    service_tickets:
+      - "tenant_id"
+      - "ticket_id"
+      - "order_no"
+      - "erp_sku"
+      - "content"
+      - "created_at"
+
+cleaning:
+  dedup_key: "order_no"
+  exclude_is_test: true
+  reject_negative_amount: true
+  require_non_null_category: true
+
+anomaly_thresholds:
+  # 基线对比最小样本数
+  min_baseline_orders: 5
+  min_window_orders_for_rate: 5
+  # GMV 相对 7 日均窗下跌超过 35%
+  gmv_drop_pct: -0.35
+  # 窗口内退货率 >= 25%
+  return_rate_spike: 0.25
+  # 对账金额差异率 >= 3%
+  reconcile_diff_rate: 0.03
+  # 存在未映射 platform_sku 数量 >= 1
+  sku_mapping_missing_count: 1
+  # WMS 异常履约（wrong_sku / lost / delayed）占比 >= 15%
+  wms_abnormal_ship_rate: 0.15
+  # 刷单脉冲检测：单量较基线激增 >= 2.5 倍 且 (低实付比例 >= 40% 或 无物流占比 >= 40%)
+  fake_order_volume_multiplier: 2.5
+  fake_order_low_paid_ratio: 0.40
+  fake_order_no_logistics_ratio: 0.40
+  low_paid_discount_threshold: 0.20

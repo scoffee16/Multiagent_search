@@ -1,0 +1,95 @@
+# B2B 电商核心指标语义层（Metric Dictionary）
+# Agent 查询指标必须以本口径为准，禁止自行猜测字段计算。
+
+version: "1.0"
+default_tenant_id: "default"
+
+metrics:
+  gmv:
+    zh_name: "成交总额"
+    unit: "元"
+    description: "统计窗口内有效订单总金额（含税、不含已取消及内部测试单）"
+    tables: ["orders"]
+    time_column: "orders.created_at"
+    join_keys: []
+    formula_sql: "COALESCE(SUM(orders.total_amount), 0)"
+    filters:
+      - "orders.is_test = 0"
+      - "orders.total_amount >= 0"
+      - "orders.status NOT IN ('cancelled')"
+    min_samples: 5
+    forbidden_when: "当前窗口样本数低于 min_samples 时禁止做环比/同比趋势推断"
+
+  net_sales:
+    zh_name: "净销售额"
+    unit: "元"
+    description: "剔除已退款、已取消及内部测试单后的实付销售金额"
+    tables: ["orders"]
+    time_column: "orders.created_at"
+    join_keys: []
+    formula_sql: "COALESCE(SUM(orders.paid_amount), 0)"
+    filters:
+      - "orders.is_test = 0"
+      - "orders.total_amount >= 0"
+      - "orders.status IN ('completed', 'paid')"
+    min_samples: 5
+    forbidden_when: "存在重复推送订单未去重时禁止直接 SUM"
+
+  order_count:
+    zh_name: "有效订单数"
+    unit: "单"
+    description: "按 order_no 去重后的有效订单数（剔除测试单与取消单）"
+    tables: ["orders"]
+    time_column: "orders.created_at"
+    join_keys: []
+    formula_sql: "COUNT(DISTINCT orders.order_no)"
+    filters:
+      - "orders.is_test = 0"
+      - "orders.total_amount >= 0"
+      - "orders.status NOT IN ('cancelled')"
+    min_samples: 1
+    forbidden_when: ""
+
+  aov:
+    zh_name: "客单价"
+    unit: "元"
+    description: "GMV / 有效订单数，保留两位小数"
+    tables: ["orders"]
+    time_column: "orders.created_at"
+    join_keys: []
+    formula_sql: "ROUND(COALESCE(SUM(orders.total_amount), 0) / NULLIF(COUNT(DISTINCT orders.order_no), 0), 2)"
+    filters:
+      - "orders.is_test = 0"
+      - "orders.total_amount >= 0"
+      - "orders.status NOT IN ('cancelled')"
+    min_samples: 5
+    forbidden_when: "有效订单数为 0 时不可计算"
+
+  refund_rate:
+    zh_name: "退款率"
+    unit: "比例"
+    description: "已退款订单数 / 总有效订单数（含 completed/paid/refunded）"
+    tables: ["orders"]
+    time_column: "orders.created_at"
+    join_keys: []
+    formula_sql: "COUNT(DISTINCT CASE WHEN orders.status = 'refunded' THEN orders.order_no END) * 1.0 / NULLIF(COUNT(DISTINCT orders.order_no), 0)"
+    filters:
+      - "orders.is_test = 0"
+      - "orders.total_amount >= 0"
+      - "orders.status IN ('completed', 'paid', 'refunded')"
+    min_samples: 5
+    forbidden_when: "样本量不足 5 笔时不触发退货率飙升告警"
+
+  reconcile_diff_rate:
+    zh_name: "三方对账差异率"
+    unit: "比例"
+    description: "订单实付总额与结算表毛收入/已核销净额的绝对差异占比"
+    tables: ["orders", "settlements"]
+    time_column: "orders.created_at"
+    join_keys: ["orders.order_no = settlements.order_no"]
+    formula_sql: "ABS(COALESCE(SUM(orders.paid_amount), 0) - COALESCE(SUM(settlements.net_settle_amount + settlements.refund_amount + settlements.platform_discount), 0)) / NULLIF(SUM(orders.paid_amount), 0)"
+    filters:
+      - "orders.is_test = 0"
+      - "orders.status IN ('completed', 'paid', 'refunded')"
+    min_samples: 1
+    forbidden_when: "settlements 上游未同步完成时不可核销"

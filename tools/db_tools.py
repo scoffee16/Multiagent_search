@@ -1,6 +1,4 @@
 # --- 允许直接运行本文件（python tools/db_tools.py）：把项目根目录加入 sys.path ---
-# 直接运行子目录脚本时 sys.path[0] 是脚本所在目录，找不到 api/tools/utils 包；
-# 被当作模块导入时（例如 api/server.py 导入）__package__ 不为空，这段自动跳过。
 if __name__ == "__main__" and __package__ in (None, ""):
     import sys
     from pathlib import Path
@@ -11,17 +9,27 @@ import os
 import re
 
 from dotenv import load_dotenv
-from api.monitor import monitor
-from mysql.connector import connect, Error
 from langchain_core.tools import tool
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import SQLAlchemyError
+
+from api.monitor import monitor
+from engine.db import build_db_url, create_biz_engine, ensure_demo_orders, get_db_backend
 
 load_dotenv()
 
+MAX_QUERY_ROWS = 100
+_SAFE_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
-# 加载配置文件方便后续使用
+
 def get_db_config():
-    """Get database configuration from environment variables."""
+    """获取当前数据库配置（兼容 SQLite 与 MySQL）。"""
+    backend = get_db_backend()
+    if backend == "sqlite":
+        return {"backend": "sqlite", "url": str(build_db_url("sqlite"))}
+
     config = {
+        "backend": "mysql",
         "host": os.getenv("MYSQL_HOST", "localhost"),
         "port": int(os.getenv("MYSQL_PORT", "3306")),
         "user": os.getenv("MYSQL_USER"),
@@ -33,16 +41,24 @@ def get_db_config():
         "connection_timeout": int(os.getenv("MYSQL_TIMEOUT", "10")),
         "sql_mode": os.getenv("MYSQL_SQL_MODE", "TRADITIONAL"),
     }
-    # 移除 None 值（核心必要操作）
     config = {k: v for k, v in config.items() if v is not None}
 
-    # 补充：校验核心配置是否存在（可选但推荐）
     required_keys = ["user", "password", "database"]
     missing_keys = [k for k in required_keys if k not in config]
     if missing_keys:
         raise ValueError(f"缺失数据库核心配置：{', '.join(missing_keys)}")
 
     return config
+
+
+def _get_active_engine():
+    """根据当前配置创建业务数据库 Engine，并在 SQLite 模式下按需自动初始化演示库。"""
+    cfg = get_db_config()
+    if cfg.get("backend") == "sqlite":
+        engine = create_biz_engine(cfg["url"], backend="sqlite")
+        ensure_demo_orders(engine)
+        return engine
+    return create_biz_engine(backend="mysql")
 
 
 # ======================== SQL 只读守卫 ========================
@@ -122,185 +138,115 @@ def assert_read_only_sql(query: str) -> str:
 
     return sql
 
+
+def validate_table_name(table_name: str, existing_tables: list[str]) -> str:
+    """校验表名是否为合法标识符且在现有表清单中，防止 SQL 注入。"""
+    if not isinstance(table_name, str):
+        raise ValueError("表名必须为字符串")
+    cleaned = table_name.strip().strip("`")
+    if not _SAFE_IDENTIFIER_RE.match(cleaned):
+        raise ValueError(f"非法表名：{table_name}")
+    lookup = {t.lower(): t for t in existing_tables}
+    if cleaned.lower() not in lookup:
+        raise ValueError(f"表不存在：{cleaned}（可用表：{', '.join(existing_tables) or '无'}）")
+    return lookup[cleaned.lower()]
+
+
+def _translate_sqlite_compat(sql: str, existing_tables: list[str]) -> str:
+    """将常见 MySQL 元数据命令（SHOW TABLES / DESC tbl）平滑翻译为 SQLite 方言。"""
+    lowered = sql.strip().lower()
+    if lowered == "show tables":
+        return (
+            "SELECT name AS table_name FROM sqlite_master "
+            "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )
+    match = re.match(r"^(?:desc|describe)\s+(`?[A-Za-z_][A-Za-z0-9_]*`?)$", sql.strip(), flags=re.IGNORECASE)
+    if match:
+        safe_table = validate_table_name(match.group(1), existing_tables)
+        return f"PRAGMA table_info({safe_table})"
+    return sql
+
+
+def _format_rows_as_csv(columns: list[str], rows: list[tuple]) -> str:
+    header_str = ",".join(str(col) for col in columns)
+    limited = rows[:MAX_QUERY_ROWS]
+    results = [",".join("" if val is None else str(val) for val in row) for row in limited]
+    body = "\n".join(results)
+    if len(rows) > MAX_QUERY_ROWS:
+        return f"{header_str}\n{body}\n...[共 {len(rows)} 行，已截断至前 {MAX_QUERY_ROWS} 行]"
+    return f"{header_str}\n{body}" if body else header_str
+
+
 @tool
-def list_sql_tables()->str:
+def list_sql_tables() -> str:
     """
     查询当前库中所有可用的表！
     作用：为了模型识别有哪些可用的表！方便进行后续的自定义sql查询
     :return: 有表： 可用的表有：表1,表2,表3....  没有表: 没有可用的表   出现异常：查询出现异常：异常信息
     """
-
-    # 埋点,调用工具了告诉前端哪个工具被调用了！！
     monitor.report_tool(tool_name="数据库表名查询工具：list_sql_tables", args={})
-    # 加载数据库信息配置
-    config = get_db_config()
-
-    # 1. 创建一个链接
-    # 2. 创建cursor
-    # 3. cursor执行sql语句
-    # 4. cursor获取返回结果
-    # 5. 释放连接和cursor资源
-    # 确保要捕捉异常信息，返回异常提示，避免直接报错！
     try:
-        # 确保资源使用完毕一定释放 with
-        with connect(**config) as  conn:
-            with conn.cursor() as cursor:
-                sql = "show tables"
-                cursor.execute(sql)
-                # 捕捉执行结果 要所有的表名称
-                # [(表1),(表2),(表3)]
-                tables = cursor.fetchall()
-                if not tables:
-                    return "没有可用的表"
-                # 可用的表有：表1,表2,表3....
-                # [表1,表2,表3]
-                table_names = [table[0] for table in tables]
-                return f"可用的表有：{', '.join(table_names)}"
-    except Error as e:
+        engine = _get_active_engine()
+        tables = sorted(inspect(engine).get_table_names())
+        if not tables:
+            return "没有可用的表"
+        return f"可用的表有：{', '.join(tables)}"
+    except (SQLAlchemyError, ValueError, Exception) as e:
         return f"查询出现异常：{str(e)}"
 
 
 @tool
-def get_table_data(table_name)->str:
+def get_table_data(table_name: str) -> str:
     """
     查询指定表名的数据！当前工具调用之前，必须先调用list_sql_tables完成表名的校验！
     此工具的作用：1.可以完成单表数据的查询 2. 可以为多表查询提供表结果信息（列名&数据格式）
     :param table_name: 表名
-    :return: csv格式的数据（模拟表格数据格式）
-             1.第一行是列信息，列之间使用,（英文的逗号）分割
-             2.第二行开始是表数据，值之间也使用,(英文的逗号)分割
-             3.行和行之间使用\n分割
-             4.至多表数据查询100条
-             例如：
-                id,name,age\n -> 列头
-                1,张三,18\n
-                1,张三,18\n    -> 至多查询100条
-                1,张三,18\n
-                1,张三,18\n
+    :return: csv格式的数据（至多查询100条）
     """
-    # 埋点,调用工具了告诉前端哪个工具被调用了！！
-    monitor.report_tool(tool_name="数据库表数据查询工具：get_table_data", args={"table_name":table_name})
-
-    # 获取数据库参数
-    config = get_db_config()
-    # 1. 创建一个链接
-    # 2. 创建cursor
-    # 3. cursor执行sql语句
-    # 4. cursor获取返回结果
-    # 5. 释放连接和cursor资源
-    # 确保要捕捉异常信息，返回异常提示，避免直接报错！
+    monitor.report_tool(tool_name="数据库表数据查询工具：get_table_data", args={"table_name": table_name})
     try:
-        # 1. 创建一个链接
-        with connect(**config) as  conn:
-            # 2. 创建cursor
-            with conn.cursor() as cursor:
-                # 3. cursor执行sql语句
-                sql = f"select * from {table_name} limit 100"
-                cursor.execute(sql)
-                # 4. cursor获取返回结果
-                # 4.1 获取列的信息
-                # 返回的查询结果的列的信息
-                # description => [(id,列长度...),(),()]
-                # 如果查询没有结果 -》 description 也是None
-                description = cursor.description
-                if not description:
-                    return f"数据表：{table_name}为空没有数据！"
-                # 4.2 获取查询结果
-                # description =>  [(id,列长度...),(date,....),()] => 元组 index = 0 列名
-                # [列1,列2,列3...]
-                columns = [ desc[0] for desc in description ] # [1,2,3,4]
-                # 表数据
-                # [(1,张三),(2,李四),(3,二狗子)]
-                rows = cursor.fetchall()
-                # (1,张三) -> ('1','张三') -> '1,张三'
-                # ['1,张三','1,张三','1,张三','1,张三','1,张三']
-                results = [ ",".join(map(str,row)) for row in rows]
-
-                # columns -> csv -> header
-                # id,name,age
-                header_str = ",".join(columns)
-                # '1,张三'\n
-                data_str = "\n".join(results)
-                return f"{header_str}\n{data_str}"
-    except Error as e:
+        engine = _get_active_engine()
+        existing = inspect(engine).get_table_names()
+        safe_table = validate_table_name(table_name, existing)
+        with engine.connect() as conn:
+            result = conn.execute(text(f"SELECT * FROM {safe_table} LIMIT {MAX_QUERY_ROWS}"))
+            columns = list(result.keys())
+            rows = result.fetchall()
+        if not columns or not rows:
+            return f"数据表：{safe_table}为空没有数据！"
+        return _format_rows_as_csv(columns, rows)
+    except (SQLAlchemyError, ValueError) as e:
         return f"查询出现异常：{str(e)}"
 
 
 @tool
-def execute_sql_query(query)->str:
+def execute_sql_query(query: str) -> str:
     """
     执行自定义查询sql语句！切记：执行之前，需要通过执行 list_sql_tables明确表名！执行get_table_data
     明确表结构和数据格式！
     :param query: 要执行的自定义sql语句
-    :return: csv格式的数据（模拟表格数据格式）
-             1.第一行是列信息，列之间使用,（英文的逗号）分割
-             2.第二行开始是表数据，值之间也使用,(英文的逗号)分割
-             3.行和行之间使用\n分割
-             4.至多表数据查询100条
-             例如：
-                id,name,age\n -> 列头
-                1,张三,18\n
-                1,张三,18\n    -> 至多查询100条
-                1,张三,18\n
-                1,张三,18\n
+    :return: csv格式的数据（至多返回100条）
     """
-    # 埋点,调用工具了告诉前端哪个工具被调用了！！
-    monitor.report_tool(tool_name="数据库表数据查询工具：execute_sql_query", args={"query":query})
-
-    # 1. 创建一个链接
-    # 2. 创建cursor
-    # 3. cursor执行sql语句
-    # 4. cursor获取返回结果
-    # 5. 释放连接和cursor资源
-    # 确保要捕捉异常信息，返回异常提示，避免直接报错！
+    monitor.report_tool(tool_name="数据库表数据查询工具：execute_sql_query", args={"query": query})
     try:
         # 只读守卫：必须在连库之前，拒掉写操作/多语句（ValueError 由下面统一兜住返回给模型）
         query = assert_read_only_sql(query)
-        # 获取数据库参数
-        config = get_db_config()
-        # 1. 创建一个链接
-        with connect(**config) as  conn:
-            # 2. 创建cursor
-            with conn.cursor() as cursor:
-                # 3. cursor执行sql语句
-                cursor.execute(query)
-                # 4. cursor获取返回结果
-                # 4.1 获取列的信息
-                # 返回的查询结果的列的信息
-                # description => [(id,列长度...),(),()]
-                # 如果查询没有结果 -》 description 也是None
-                description = cursor.description
-                if not description:
-                    return f"执行自定义SQL语句查询没有结果，sql为：{query}！"
-                # 4.2 获取查询结果
-                # description =>  [(id,列长度...),(date,....),()] => 元组 index = 0 列名
-                # [列1,列2,列3...]
-                columns = [ desc[0] for desc in description ] # [1,2,3,4]
-                # 表数据
-                # [(1,张三),(2,李四),(3,二狗子)]
-                rows = cursor.fetchall()
-                # (1,张三) -> ('1','张三') -> '1,张三'
-                # ['1,张三','1,张三','1,张三','1,张三','1,张三']
-                results = [ ",".join(map(str,row)) for row in rows]
-
-                # columns -> csv -> header
-                # id,name,age
-                header_str = ",".join(columns)
-                # '1,张三'\n
-                data_str = "\n".join(results)
-                return f"{header_str}\n{data_str}"
-    except (Error, ValueError) as e:
+        engine = _get_active_engine()
+        if engine.dialect.name == "sqlite":
+            existing = inspect(engine).get_table_names()
+            query = _translate_sqlite_compat(query, existing)
+        with engine.connect() as conn:
+            result = conn.execute(text(query))
+            if not result.returns_rows:
+                return f"执行自定义SQL语句查询没有结果，sql为：{query}！"
+            columns = list(result.keys())
+            rows = result.fetchall()
+        if not rows:
+            return f"执行自定义SQL语句查询没有结果，sql为：{query}！"
+        return _format_rows_as_csv(columns, rows)
+    except (SQLAlchemyError, ValueError) as e:
         return f"查询出现异常：{str(e)}"
 
 
-
 if __name__ == "__main__":
-    # execute_sql_query 被 @tool 装饰成了 StructuredTool，不能像普通函数那样直接调用，
-    # 必须走 .invoke(...)（直接调用会抛 TypeError: 'StructuredTool' object is not callable）
     print(execute_sql_query.invoke("SELECT * FROM orders WHERE category = '数码电子'"))
-
-
-
-
-
-
