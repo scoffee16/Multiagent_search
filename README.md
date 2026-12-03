@@ -14,18 +14,16 @@
 
 ## 项目简介
 
-MultiAgent-Search 是我个人开发并维护的一个**多智能体协作分析系统**。它围绕电商运营里每天都会遇到的取数问题，把「查数据库、查内部资料、查外部信息」三件事收进同一个对话入口：
+MultiAgent-Search 是我个人开发并维护的一个**多智能体协作分析与 B2B 经营异动闭环系统**。在原有「查数据库、查内部资料、查外部信息」ChatBI 对话分析底子上，进一步升级为**「确定性规则引擎 + 多 Agent 容错协同 + HITL 审批闭环」**双模架构：
 
-- **主智能体**：理解需求、拆解任务、决定调用哪些子智能体，最后汇总成 Markdown 报告；
-- **网络搜索子智能体**：通过 Tavily 抓取外部信息（行业动态、竞品动作、消费者趋势）；
-- **数据库查询子智能体**：把自然语言转成 SQL，查询 MySQL 中的订单与经营数据；
+- **主智能体**：理解需求、拆解任务、调度 4 个子智能体完成取证或汇总成 Markdown 报告；
+- **数据分析子智能体**：结合 YAML 指标语义层，对多源业务表（OMS 订单、财务结算、SKU 映射、WMS 物流）执行受限只读 SQL 排查与异常分级自愈；
+- **客诉分析子智能体**：直连客服工单表，对非结构化售后反馈做主题聚类与证据订单号提取；
 - **知识库子智能体**：在 RAGFlow 中检索内部 SOP、数据字典等文档；
-- **对话增强**：分层意图路由（规则 → 朴素贝叶斯 → LLM 兜底 → 反问澄清）、跨会话长期记忆、上下文预算管理、流式 token 输出；
-- **Web 服务**：FastAPI 提供 HTTP 接口与 WebSocket 实时进度，浏览器页面可直接对话，报告可导出 PDF。
+- **市场情报子智能体**：通过 Tavily 抓取外部平台规则与行业动态；
+- **确定性前置与容错闭环**：健康检查（区分真 0 单与 ETL 延迟/Schema 漂移）→ 清洗去重 → 异常才唤醒 Agent → 工具熔断与反幻觉核验 → 持久化状态机与带 `idempotency_key` 幂等的人工审批写回（驳回理由可反哺长期记忆）。
 
-设计目标是「轻量、可读、可扩展」：核心链路约 4500 行 Python（含测试与评测脚本约 7400 行），单进程即可跑起来；MySQL、RAGFlow 都是可选项，缺任何一个系统会自动降级，而不是整体不可用。
-
-> 在 P0/P1 迭代里补齐了四块「能被追问」的能力：**性能埋点**（阶段耗时 P50/P95）、**分层意图路由**（含混淆矩阵与离线评测）、**长期记忆子系统**（写入 / 召回 / 注入 / 维护 / 跨会话评测）、**流式输出与上下文预算**。每项设计取舍都记录在 [`docs/design-decisions.md`](docs/design-decisions.md)，需求到实现的映射见 [`docs/requirements-p0-p1.md`](docs/requirements-p0-p1.md)。
+> 在 P0/P1 与 B2B 工程化改造迭代里，系统不仅具备 **性能埋点**、**分层意图路由**、**长期记忆子系统**、**流式输出与上下文预算**，还补齐了 **多源脏数据治理、分级熔断自愈、持久化审批状态机、40 场景故障注入消融评测**。每项设计取舍记录在 [`docs/design-decisions.md`](docs/design-decisions.md) 与 [`docs/requirements-p0-p1.md`](docs/requirements-p0-p1.md)。
 
 > 项目定位：个人工具型项目，不是生产级 SaaS。优先保证链路完整、行为可观测、结果可复现，方便按需裁剪与继续扩展。
 
@@ -35,7 +33,13 @@ MultiAgent-Search 是我个人开发并维护的一个**多智能体协作分析
 
 | 能力 | 实现位置 | 说明 |
 | --- | --- | --- |
-| 多智能体编排 | `agent/main_agent.py` | 主智能体按需求调度 3 个子智能体，双流式执行并汇总结果 |
+| 多智能体编排 | `agent/main_agent.py` | 主智能体按需求调度 4 个子智能体，双流式执行并带 `recursion_limit` 硬限制 |
+| 规则前置与语义层 | `engine/precheck.py` / `config/*.yaml` | 区分真 0 单与 ETL 延迟、Schema 漂移、去重清洗，正常时段零 LLM 跳过 |
+| 分级容错与熔断 | `agent/guard.py` / `agent/tool_observer.py` | 单任务步数、同参重复死循环拦截、超时熔断与 SQL 错误分类 3 次自愈降级 |
+| 交叉核验与反幻觉 | `engine/auditor.py` | 强 Schema 解析、数据库反查单号/SKU 真实性、子结论冲突强制落 `NEEDS_HUMAN_REVIEW` |
+| 状态机与幂等审批 | `engine/store.py` / `engine/actions.py` | `data/anomalies.db` 持久化状态机、`idempotency_key` 并发防重、审计日志与 Webhook 钩子 |
+| 故障注入模拟 | `sim/fault_injector.py` | 支持正常、真 0 单、ETL 延迟、脏数据、SKU 映射缺失、错发客诉、刷单脉冲 7 类剧本 |
+| 客诉聚类分析 | `tools/ticket_tools.py` | 直连 `service_tickets` 表完成售后原声检索与主题聚类 |
 | 分层意图路由 | `agent/intent_router.py` | L1 关键词规则 → L2 字符 n-gram 朴素贝叶斯 → L3 LLM few-shot 兜底 → L4 反问澄清；离线准确率 95%、macro F1 0.9495 |
 | 长期记忆 | `agent/memory.py` | 跨会话记忆：任务后 LLM 抽取候选 → 去重入库 → 余弦 × 置信度 × 时间衰减召回 top-5（计算类任务强制注入最近约束）→ 注入 `### 已知背景`；跨会话评测 5/5 |
 | 性能埋点 | `agent/timing.py` / `agent/tool_observer.py` | 检索 / 首字 / LLM / 工具 / 子智能体各阶段耗时写入 SQLite，提供 P50/P95 聚合与 `/api/metrics` |
@@ -294,6 +298,25 @@ Multiagent_search/
 
 ## 评测与测试
 
+### 故障注入与消融对比评测（40 场景）
+
+`evals/fault_dataset.json` 构造了 40 个覆盖 B2B 常见生产异常的回归场景（正常流量、真 0 单、脏数据清洗、ETL 延迟/Schema 漂移、SKU 映射缺失、仓库错发客诉、刷单脉冲、SQL 自愈超限/幻觉单号/子结论冲突），通过 `evals/fault_eval.py` 对比改造前后表现：
+
+```bash
+python evals/fault_eval.py --mode offline   # 离线确定性评测（0 API 费用，写入 evals/fault_report.md）
+python evals/fault_eval.py --mode live      # 连接真实大模型端到端对比（需配置 .env）
+```
+
+| 评测维度 | 改造前（Baseline） | 改造后（Hybrid + 容错闭环） |
+| --- | --- | --- |
+| 估算总 Token 消耗（离线基线口径） | 74,000 | **27,000**（节省 **63.5%**，20/40 由前置规则直接拦截） |
+| 异常判定与路由准确率 | 55.0% | **100.0%** |
+| 故障场景无崩溃降级率 | 92.5% | **100.0%** |
+| 并发审批幂等零重放率 | - | **100.0%**（17 组并发 3 次重试零重复执行） |
+| 离线平均单窗排查耗时 | - | **28.25 ms** |
+
+> 口径说明：上述数据来自 `python evals/fault_eval.py --mode offline` 确定性评测报告 [`evals/fault_report.md`](evals/fault_report.md)，其中 Token 为按调用频次的基线估算值，真实在线 Token 耗量以 `--mode live` 实测为准。
+
 ### 端到端评测（20 题 / 4 类）
 
 `evals/dataset.json` 是 20 道题的评测集，覆盖查库、查文档、联网、综合四类；
@@ -377,6 +400,10 @@ pytest -q      # 173 passed
 | `tests/test_context_manager.py` | token 估算、头尾裁剪、槽位抽取、分节预算、摘要降级 |
 | `tests/test_path_utils.py` | 虚拟前缀清洗、session 嵌套防护、updated/ 重定向、`..` 越界拦截 |
 | `tests/test_sql_guard.py` | SQL 只读守卫：写操作、多语句、关键字出现在字面量里的误判 |
+| `tests/test_precheck.py` | SQLite/MySQL 双后端表校验、真 0 单 vs ETL 延迟、Schema 漂移与脏数据清洗 |
+| `tests/test_fault_guard.py` | 工具重复/步数/超时熔断、SQL 3 次自愈降级、客诉聚类与 Auditor 反幻觉路由 |
+| `tests/test_hitl_idempotency.py` | 持久化状态机非法流转拦截、6 线程并发 `idempotency_key` 幂等与驳回记忆反哺 |
+| `tests/test_fault_eval.py` | 40 场景故障注入评测集完整性与离线消融评测报告生成 |
 
 ### CI
 
@@ -387,17 +414,20 @@ lint 分两道闸：全仓只拦 E9/F63/F7/F82 这类真错误，新代码（`te
 
 ## Roadmap
 
-- [x] 多智能体主链路（主智能体 + 3 个子智能体）与 WebSocket 实时进度
+- [x] 多智能体主链路（主智能体 + 4 个子智能体）与 WebSocket 实时进度
+- [x] B2B 多源异构表（SQLite/MySQL 双后端）+ YAML 指标语义层 + 确定性前置规则引擎
+- [x] 工具层步数/重复死循环熔断、SQL 错误分级自愈与交叉核验反幻觉路由
+- [x] 持久化审批状态机（`data/anomalies.db`）、`idempotency_key` 幂等写回、审计日志与前端工作台
+- [x] 40 场景故障注入消融对比评测（`evals/fault_eval.py`）
 - [x] 20 题端到端评测集与确定性判分脚本
 - [x] SQL 只读守卫、路径越界防护、单元测试与 CI 四关
 - [x] Dockerfile / docker-compose 本地一键部署
 - [x] 分层意图路由（L1–L4）与离线评测（准确率 95%、macro F1 0.9495）
-- [x] 长期记忆子系统（写入 / 召回 / 注入 / 维护）与跨会话评测
+- [x] 长期记忆子系统（写入 / 召回 / 注入 / 维护 / HITL 纠偏反哺）与跨会话评测
 - [x] 流式 token 输出与阶段耗时埋点（首字延迟、P50/P95、`/api/metrics`）
 - [x] 上下文预算管理（记忆 / 槽位 / 历史 / 工具输出分别限流）
 - [x] 设计决策文档与需求映射清单（[docs/design-decisions.md](https://github.com/scoffee16/Multiagent_search/blob/main/docs/design-decisions.md)、[docs/requirements-p0-p1.md](https://github.com/scoffee16/Multiagent_search/blob/main/docs/requirements-p0-p1.md)）
 - [ ] JWT 登录与多用户配额
-- [ ] 人工审批节点（LangGraph interrupt），敏感操作需确认
 - [ ] 报告归档与会话历史管理
 - [ ] 前端从单文件调试页重构为独立应用
 - [ ] 全平台 PDF 转换（去掉 Word COM 依赖）

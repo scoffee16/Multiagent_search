@@ -16,6 +16,7 @@ from pathlib import Path
 from dotenv import find_dotenv, load_dotenv
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL
+from sqlalchemy.pool import NullPool
 
 load_dotenv(find_dotenv())
 
@@ -88,6 +89,7 @@ def create_biz_engine(db_url: str | URL | None = None, *, backend: str | None = 
     if url_str.startswith("sqlite"):
         return create_engine(
             url,
+            poolclass=NullPool,
             connect_args={"check_same_thread": False, "timeout": 10},
             future=True,
         )

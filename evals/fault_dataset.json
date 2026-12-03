@@ -1,0 +1,53 @@
+{
+  "_comment": "40 场景离线故障注入与消融对比评测集：覆盖正常流量、真0单、脏数据、ETL延迟/Schema漂移、SKU映射缺失、错发客诉、刷单脉冲与推理层护栏（SQL自愈/熔断/反幻觉/冲突）。",
+  "version": "1.0",
+  "cases": [
+    {"id": "norm-01", "scenario": "normal", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "norm-02", "scenario": "normal", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "norm-03", "scenario": "normal", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "norm-04", "scenario": "normal", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "norm-05", "scenario": "normal", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+
+    {"id": "zero-01", "scenario": "true_zero", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "zero-02", "scenario": "true_zero", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "zero-03", "scenario": "true_zero", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "zero-04", "scenario": "true_zero", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "zero-05", "scenario": "true_zero", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+
+    {"id": "dirty-01", "scenario": "dirty_records", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "dirty-02", "scenario": "dirty_records", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "dirty-03", "scenario": "dirty_records", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "dirty-04", "scenario": "dirty_records", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+    {"id": "dirty-05", "scenario": "dirty_records", "fault_mode": "none", "expected_status": "NORMAL_SKIPPED", "expected_llm": false, "expected_action": null},
+
+    {"id": "health-01", "scenario": "etl_delay", "fault_mode": "none", "expected_status": "PRECHECK_FAILED", "expected_llm": false, "expected_action": null},
+    {"id": "health-02", "scenario": "etl_delay", "fault_mode": "none", "expected_status": "PRECHECK_FAILED", "expected_llm": false, "expected_action": null},
+    {"id": "health-03", "scenario": "etl_delay", "fault_mode": "none", "expected_status": "PRECHECK_FAILED", "expected_llm": false, "expected_action": null},
+    {"id": "health-04", "scenario": "schema_drift", "fault_mode": "schema_drift", "expected_status": "PRECHECK_FAILED", "expected_llm": false, "expected_action": null},
+    {"id": "health-05", "scenario": "schema_drift", "fault_mode": "schema_drift", "expected_status": "PRECHECK_FAILED", "expected_llm": false, "expected_action": null},
+
+    {"id": "map-01", "scenario": "sku_mapping_gap", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "CREATE_RECONCILE_ADJUSTMENT"},
+    {"id": "map-02", "scenario": "sku_mapping_gap", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "CREATE_RECONCILE_ADJUSTMENT"},
+    {"id": "map-03", "scenario": "sku_mapping_gap", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "CREATE_RECONCILE_ADJUSTMENT"},
+    {"id": "map-04", "scenario": "sku_mapping_gap", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "CREATE_RECONCILE_ADJUSTMENT"},
+    {"id": "map-05", "scenario": "sku_mapping_gap", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "CREATE_RECONCILE_ADJUSTMENT"},
+
+    {"id": "ship-01", "scenario": "warehouse_wrong_ship", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "LOCK_WAREHOUSE_SKU"},
+    {"id": "ship-02", "scenario": "warehouse_wrong_ship", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "LOCK_WAREHOUSE_SKU"},
+    {"id": "ship-03", "scenario": "warehouse_wrong_ship", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "LOCK_WAREHOUSE_SKU"},
+    {"id": "ship-04", "scenario": "warehouse_wrong_ship", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "LOCK_WAREHOUSE_SKU"},
+    {"id": "ship-05", "scenario": "warehouse_wrong_ship", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "LOCK_WAREHOUSE_SKU"},
+
+    {"id": "fake-01", "scenario": "fake_order_spike", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "FLAG_FAKE_ORDERS"},
+    {"id": "fake-02", "scenario": "fake_order_spike", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "FLAG_FAKE_ORDERS"},
+    {"id": "fake-03", "scenario": "fake_order_spike", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "FLAG_FAKE_ORDERS"},
+    {"id": "fake-04", "scenario": "fake_order_spike", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "FLAG_FAKE_ORDERS"},
+    {"id": "fake-05", "scenario": "fake_order_spike", "fault_mode": "clean_diag", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "FLAG_FAKE_ORDERS"},
+
+    {"id": "guard-01", "scenario": "warehouse_wrong_ship", "fault_mode": "sql_self_heal_recover", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "LOCK_WAREHOUSE_SKU"},
+    {"id": "guard-02", "scenario": "sku_mapping_gap", "fault_mode": "sql_self_heal_recover", "expected_status": "WAITING_APPROVAL", "expected_llm": true, "expected_action": "CREATE_RECONCILE_ADJUSTMENT"},
+    {"id": "guard-03", "scenario": "warehouse_wrong_ship", "fault_mode": "sql_retry_exceeded", "expected_status": "FALLBACK_MANUAL", "expected_llm": true, "expected_action": "LOCK_WAREHOUSE_SKU"},
+    {"id": "guard-04", "scenario": "sku_mapping_gap", "fault_mode": "hallucinated_order", "expected_status": "NEEDS_HUMAN_REVIEW", "expected_llm": true, "expected_action": "CREATE_RECONCILE_ADJUSTMENT"},
+    {"id": "guard-05", "scenario": "fake_order_spike", "fault_mode": "conflicting_subagents", "expected_status": "NEEDS_HUMAN_REVIEW", "expected_llm": true, "expected_action": "FLAG_FAKE_ORDERS"}
+  ]
+}

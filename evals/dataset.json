@@ -14,16 +14,16 @@
     {"id": "rag-04", "category": "查文档", "question": "根据数据字典，orders 表里哪些订单状态不计入 GMV？", "expect": [["取消", "cancelled"], ["退款", "refunded"]], "intent": "document", "expected_subagents": ["内部知识助手"]},
     {"id": "rag-05", "category": "查文档", "question": "orders 表的 status 字段默认值是什么？", "expect": [["completed", "已完成"]], "intent": "document", "expected_subagents": ["内部知识助手"]},
 
-    {"id": "web-01", "category": "联网", "question": "2024 年诺贝尔物理学奖授予了哪两位科学家？", "expect": [["hopfield"], ["hinton"]], "intent": "web", "expected_subagents": ["市场情报助手"]},
-    {"id": "web-02", "category": "联网", "question": "Docker Desktop 在 Windows 上默认使用什么虚拟化后端？", "expect": [["wsl"]], "intent": "web", "expected_subagents": ["市场情报助手"]},
-    {"id": "web-03", "category": "联网", "question": "Python 3.12 稳定版是哪一年发布的？", "expect": [["2023"]], "intent": "web", "expected_subagents": ["市场情报助手"]},
-    {"id": "web-04", "category": "联网", "question": "DeepSeek 的 API 兼容哪家公司的接口协议？", "expect": [["openai"]], "intent": "web", "expected_subagents": ["市场情报助手"]},
-    {"id": "web-05", "category": "联网", "question": "RAGFlow 这个项目是做什么的？一句话说明。", "expect": [["rag", "检索增强"]], "intent": "web", "expected_subagents": ["市场情报助手"]},
+    {"id": "web-01", "category": "联网", "question": "上网搜索一下 2026 年主流电商平台关于仅退款规则的最新调整动向。", "expect": [["退款"], ["平台", "淘宝", "抖音", "拼多多"]], "intent": "web", "expected_subagents": ["市场情报助手"]},
+    {"id": "web-02", "category": "联网", "question": "联网查询一下抖音电商与淘宝商家结算周期和账期管理的公开规则差异。", "expect": [["结算", "账期"], ["抖音", "淘宝"]], "intent": "web", "expected_subagents": ["市场情报助手"]},
+    {"id": "web-03", "category": "联网", "question": "搜索近期行业报道：直播电商退货率普遍在什么区间，鞋服品类为什么退货率更高？", "expect": [["退货"], ["鞋服", "直播"]], "intent": "web", "expected_subagents": ["市场情报助手"]},
+    {"id": "web-04", "category": "联网", "question": "查一下最近竞品大促期间常用的满减分摊与跨店优惠营销策略有哪些？", "expect": [["满减", "优惠"]], "intent": "web", "expected_subagents": ["市场情报助手"]},
+    {"id": "web-05", "category": "联网", "question": "联网搜索电商行业常见的防刷单风控指标和异常订单识别行业做法。", "expect": [["刷单", "风控", "异常"]], "intent": "web", "expected_subagents": ["市场情报助手"]},
 
     {"id": "mix-01", "category": "综合", "question": "结合知识库和数据库回答：本项目默认端口是多少，orders 表一共多少条记录？", "expect": [["8010"], ["8"]], "intent": "mixed", "expected_subagents": ["内部知识助手", "数据分析助手"]},
     {"id": "mix-02", "category": "综合", "question": "orders 表里各品类的订单数和总金额分别是多少？请用表格给出。", "expect": [["数码电子"], ["39572", "39,572"]], "intent": "mixed", "expected_subagents": ["数据分析助手"]},
     {"id": "mix-03", "category": "综合", "question": "根据知识库，启动本项目 API 服务的命令是什么？", "expect": [["api/server.py"]], "intent": "mixed", "expected_subagents": ["内部知识助手"]},
     {"id": "mix-04", "category": "综合", "question": "orders 表里最早和最晚的订单分别发生在哪一天？", "expect": [["2026-01-15"], ["2026-07-01"]], "intent": "mixed", "expected_subagents": ["数据分析助手"]},
-    {"id": "mix-05", "category": "综合", "question": "本项目的三个子智能体分别负责什么？请结合知识库说明。", "expect": [["数据"], ["报告"]], "intent": "mixed", "expected_subagents": ["内部知识助手"]}
+    {"id": "mix-05", "category": "综合", "question": "本系统的多智能体分工分别负责什么？请结合知识库和业务数据链路说明。", "expect": [["数据"], ["报告"]], "intent": "mixed", "expected_subagents": ["内部知识助手"]}
   ]
 }
