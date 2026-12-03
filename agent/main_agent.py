@@ -28,6 +28,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from agent import memory as memory_module
 from agent.context_manager import build_agent_input, extract_slots
+from agent.guard import reset_execution_guard, start_execution_guard
 from agent.intent_router import classify_intent
 from agent.llm import model
 from agent.memory import extract_memory_candidates
@@ -35,6 +36,7 @@ from agent.prompts import main_agent_content
 from agent.subagents.database_query_agent import database_query_agent
 from agent.subagents.knowledge_base_agent import knowledge_base_agent
 from agent.subagents.network_search_agent import network_search_agent
+from agent.subagents.ticket_analysis_agent import ticket_analysis_agent
 from agent.timing import metrics_store, reset_timer, start_timer
 from agent.tool_observer import instrument_tool
 from api.context import (
@@ -95,7 +97,12 @@ async def get_main_agent():
                 instrument_tool(read_file_content),
             ],
             checkpointer=checkpointer,
-            subagents=[database_query_agent, network_search_agent, knowledge_base_agent],
+            subagents=[
+                database_query_agent,
+                network_search_agent,
+                knowledge_base_agent,
+                ticket_analysis_agent,
+            ],
         )
         return main_agent
 
@@ -267,6 +274,7 @@ def _prepare_session(task_query: str, session_id: str) -> tuple[str, str, str]:
 async def run_deep_agent(task_query: str, session_id: str):
     """执行一次完整任务：路由 → 记忆检索 → 上下文组装 → 流式执行 → 指标 → 记忆写回。"""
     timer = start_timer(session_id, query=task_query)
+    guard, guard_token = start_execution_guard()
     session_dir_token = None
     session_id_token = None
     final_answer = ""
@@ -370,8 +378,12 @@ async def run_deep_agent(task_query: str, session_id: str):
         )
         timer.add("retrieve_ms", (time.perf_counter() - prep_started) * 1000.0)
 
-        # 4. 流式执行（P0 §3.5）
-        config = {"configurable": {"thread_id": session_id}}
+        # 4. 流式执行（P0 §3.5 + 运行时递归上限保护）
+        recursion_limit = max(10, int(os.getenv("AGENT_RECURSION_LIMIT", "25")))
+        config = {
+            "configurable": {"thread_id": session_id},
+            "recursion_limit": recursion_limit,
+        }
         agent = await get_main_agent()
         emitter = _TokenEmitter()
         streamed_text = ""
@@ -459,4 +471,5 @@ async def run_deep_agent(task_query: str, session_id: str):
             finish_metrics(status)
         if session_dir_token is not None and session_id_token is not None:
             reset_session_context(session_dir_token, session_id_token)
+        reset_execution_guard(guard_token)
         reset_timer()

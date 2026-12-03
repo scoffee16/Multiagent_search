@@ -13,7 +13,9 @@ from langchain_core.tools import tool
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from agent.guard import get_execution_guard
 from api.monitor import monitor
+from engine.config_loader import load_metrics_registry, render_metrics_summary
 from engine.db import build_db_url, create_biz_engine, ensure_demo_orders, get_db_backend
 
 load_dotenv()
@@ -219,6 +221,66 @@ def get_table_data(table_name: str) -> str:
         return f"查询出现异常：{str(e)}"
 
 
+def _classify_sql_error(message: str) -> str:
+    low = (message or "").lower()
+    if "只读" in message or "单条 sql" in low or "不能为空" in message:
+        return "READ_ONLY_VIOLATION"
+    if "no such column" in low or "unknown column" in low:
+        return "UNKNOWN_COLUMN"
+    if "no such table" in low or "doesn't exist" in low or "表不存在" in message:
+        return "NO_SUCH_TABLE"
+    if "timeout" in low or "timed out" in low or "lock wait" in low:
+        return "QUERY_TIMEOUT"
+    if "syntax error" in low or "near " in low:
+        return "SYNTAX_ERROR"
+    return "OTHER_DB_ERROR"
+
+
+def _fallback_safe_summary(engine) -> str:
+    """SQL 自愈超限时触发的预设兜底安全汇总，避免继续盲目重试。"""
+    try:
+        tables = sorted(inspect(engine).get_table_names())
+        parts: list[str] = []
+        with engine.connect() as conn:
+            for tbl in tables:
+                if not _SAFE_IDENTIFIER_RE.match(tbl):
+                    continue
+                cnt = conn.execute(text(f"SELECT COUNT(*) FROM {tbl}")).scalar_one()
+                parts.append(f"{tbl}={cnt}行")
+        return "兜底库表概况：" + "，".join(parts)
+    except Exception:
+        return "兜底库表概况不可用，请转人工核查。"
+
+
+@tool
+def get_metric_definition(metric_name: str = "") -> str:
+    """
+    查询指标语义层口径定义（GMV、净销售额、退款率、对账差异率等）。
+    编写统计类 SQL 前应先查询本工具确认口径、关联表和过滤条件，禁止自行猜测字段。
+    :param metric_name: 可选指标英文名（如 gmv / net_sales / refund_rate / reconcile_diff_rate）；留空返回全部指标列表。
+    """
+    monitor.report_tool(tool_name="指标语义层查询工具：get_metric_definition", args={"metric_name": metric_name})
+    registry = load_metrics_registry()
+    key = (metric_name or "").strip().lower()
+    if not key:
+        return render_metrics_summary(registry)
+    metric = registry.metrics.get(key)
+    if metric is None:
+        avail = ", ".join(sorted(registry.metrics.keys()))
+        return f"未找到指标 '{metric_name}'，当前语义层已定义指标：{avail}"
+    joins = ", ".join(metric.join_keys) if metric.join_keys else "单表"
+    filters = " AND ".join(metric.filters) if metric.filters else "无"
+    return (
+        f"指标 {key}（{metric.zh_name}，单位：{metric.unit}）\n"
+        f"- 说明：{metric.description}\n"
+        f"- 依赖表：{', '.join(metric.tables)} | 时间字段：{metric.time_column or '无'}\n"
+        f"- 关联键：{joins}\n"
+        f"- 计算公式：{metric.formula_sql}\n"
+        f"- 强制过滤：{filters}\n"
+        f"- 最小样本：{metric.min_samples} | 禁用条件：{metric.forbidden_when or '无'}"
+    )
+
+
 @tool
 def execute_sql_query(query: str) -> str:
     """
@@ -228,6 +290,7 @@ def execute_sql_query(query: str) -> str:
     :return: csv格式的数据（至多返回100条）
     """
     monitor.report_tool(tool_name="数据库表数据查询工具：execute_sql_query", args={"query": query})
+    engine = None
     try:
         # 只读守卫：必须在连库之前，拒掉写操作/多语句（ValueError 由下面统一兜住返回给模型）
         query = assert_read_only_sql(query)
@@ -245,7 +308,23 @@ def execute_sql_query(query: str) -> str:
             return f"执行自定义SQL语句查询没有结果，sql为：{query}！"
         return _format_rows_as_csv(columns, rows)
     except (SQLAlchemyError, ValueError) as e:
-        return f"查询出现异常：{str(e)}"
+        err_msg = str(e)
+        err_type = _classify_sql_error(err_msg)
+        guard = get_execution_guard()
+        if guard is not None and err_type != "READ_ONLY_VIOLATION":
+            count, exceeded = guard.record_sql_error(err_type, str(query), err_msg)
+            if exceeded:
+                fallback = _fallback_safe_summary(engine) if engine is not None else ""
+                return (
+                    f"查询出现异常：[SQL_DEGRADED:MAX_RETRIES_EXCEEDED] "
+                    f"SQL 自愈失败次数已达上限（{count}/{guard.max_sql_retries}），"
+                    f"错误类型={err_type}，原因：{err_msg}。请停止重试 SQL 并降级转人工复核。{fallback}"
+                )
+            return (
+                f"查询出现异常：[SQL_ERROR:{err_type}][自愈重试 {count}/{guard.max_sql_retries}] "
+                f"{err_msg}。请先调用 get_metric_definition 或 list_sql_tables/get_table_data 核对表名与字段后再修正 SQL。"
+            )
+        return f"查询出现异常：[{err_type}] {err_msg}"
 
 
 if __name__ == "__main__":

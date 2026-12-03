@@ -17,6 +17,7 @@ from typing import Any
 from langchain_core.tools import BaseTool, StructuredTool
 
 from agent.context_manager import clip_tool_output
+from agent.guard import get_execution_guard
 from agent.timing import get_timer
 from api.monitor import monitor
 
@@ -69,6 +70,16 @@ def instrument_tool(tool_obj: BaseTool) -> BaseTool:
     args_schema = original.args_schema
 
     def _observed_run(**kwargs: Any) -> Any:
+        guard = get_execution_guard()
+        if guard is not None:
+            tripped_msg = guard.check_before_call(tool_name, kwargs)
+            if tripped_msg is not None:
+                try:
+                    monitor.report_tool_result(tool_name, tripped_msg, False)
+                except Exception:
+                    pass
+                return tripped_msg
+
         started = time.perf_counter()
         try:
             result = original.invoke(kwargs)
@@ -82,6 +93,8 @@ def instrument_tool(tool_obj: BaseTool) -> BaseTool:
         # 避免单次 SQL/检索结果把上下文撑爆；裁剪后的文本同时用于前端预览与引用覆盖率评测。
         if isinstance(result, str):
             result = clip_tool_output(result)
+        if guard is not None:
+            guard.record_output(tool_name, _stringify(result))
         # 成功路径：把（裁剪后的）工具输出推给前端/评测，用于引用覆盖率统计
         try:
             preview, truncated = _preview(_stringify(result))
