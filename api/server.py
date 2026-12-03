@@ -28,8 +28,10 @@ sys.path.insert(0, str(project_root))
 from agent.main_agent import get_memory_store, run_deep_agent
 from agent.timing import metrics_store
 from api.monitor import manager
+from api.patrol_routes import patrol_router
 
 app = FastAPI(title="DeepAgents API")
+app.include_router(patrol_router)
 
 # 挂载输出目录，以便前端访问生成的静态文件
 # 假设输出目录位于项目根目录下的 output
