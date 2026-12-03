@@ -75,7 +75,8 @@ async def run_agent_diagnosis_live(
 ) -> tuple[AnomalyDiagnosis | str | None, dict[str, Any]]:
     """调用真实多 Agent 引擎完成异动取证，返回 (原始输出, ExecutionGuard 摘要)。"""
     from agent.guard import reset_execution_guard, start_execution_guard
-    from agent.main_agent import _message_text, get_main_agent, get_memory_store
+    from agent.main_agent import _message_text, get_main_agent
+    from agent.memory import get_memory_store
     from agent.timing import reset_timer, start_timer
 
     memory_store = get_memory_store()

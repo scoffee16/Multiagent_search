@@ -31,10 +31,10 @@ jobs:
         run: ruff check . --select E9,F63,F7,F82
 
       - name: "Ruff check (new code: tests + evals + engine + sim)"
-        run: ruff check tests evals engine sim
+        run: ruff check tests evals engine sim api/patrol_routes.py agent/guard.py tools/ticket_tools.py
 
       - name: Ruff format check (new code)
-        run: ruff format --check tests evals engine sim
+        run: ruff format --check tests evals engine sim api/patrol_routes.py agent/guard.py tools/ticket_tools.py
 
   # ============================================
   # 语法检查（不装依赖，compile 只需要解释器）

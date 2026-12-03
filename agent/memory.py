@@ -566,6 +566,11 @@ def _get_default_store() -> MemoryStore:
         return _default_store
 
 
+def get_memory_store() -> MemoryStore:
+    """进程级长期记忆仓库单例（供 API 与巡检闭环直接调用，无需导入 main_agent）。"""
+    return _get_default_store()
+
+
 # 「省略指代」标记词：用户不重复说明范围，而是指向上文（跨会话时只能靠长期记忆补全）。
 _ELLIPTICAL_MARKERS: tuple[str, ...] = (
     "那段时间",

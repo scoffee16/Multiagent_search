@@ -177,7 +177,7 @@ def test_patrol_end_to_end_and_rejection_feedback_to_memory(phase3_env, monkeypa
 
     # 4. 路由查询 + 人工驳回 + 写入长期记忆闭环
     monkeypatch.setattr("api.patrol_routes.get_anomaly_store", lambda: store)
-    monkeypatch.setattr("agent.main_agent.get_memory_store", lambda: mem_store)
+    monkeypatch.setattr("api.patrol_routes.get_memory_store", lambda: mem_store)
 
     listed = _drive_coro_sync(list_anomalies(status="WAITING_APPROVAL"))
     assert listed["count"] == 1

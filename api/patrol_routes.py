@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from agent.memory import get_memory_store
 from engine.actions import WebhookNotifier
 from engine.db import create_biz_engine, ensure_demo_orders, init_biz_schema
 from engine.patrol import run_patrol_window, save_rejection_feedback_to_memory
@@ -108,8 +109,6 @@ async def decide_anomaly(task_id: str, req: DecideRequest):
 
     memory_ids: list[int] = []
     if req.decision == "reject" and req.save_as_memory and req.comment.strip():
-        from agent.main_agent import get_memory_store
-
         memory_ids = save_rejection_feedback_to_memory(get_memory_store(), result["task"], req.comment)
 
     result["memory_written_ids"] = memory_ids
