@@ -16,12 +16,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from agent.guard import get_execution_guard
 from api.monitor import monitor
 from engine.config_loader import load_metrics_registry, render_metrics_summary
-from engine.db import build_db_url, create_biz_engine, ensure_demo_orders, get_db_backend
+from engine.db import build_db_url, create_biz_engine, ensure_demo_orders, get_db_backend, init_biz_schema
 
 load_dotenv()
 
 MAX_QUERY_ROWS = 100
 _SAFE_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+_mysql_schema_ready = False
 
 
 def get_db_config():
@@ -54,13 +55,18 @@ def get_db_config():
 
 
 def _get_active_engine():
-    """根据当前配置创建业务数据库 Engine，并在 SQLite 模式下按需自动初始化演示库。"""
+    """根据当前配置创建业务数据库 Engine，并按需幂等初始化演示库与多源表。"""
+    global _mysql_schema_ready
     cfg = get_db_config()
     if cfg.get("backend") == "sqlite":
         engine = create_biz_engine(cfg["url"], backend="sqlite")
         ensure_demo_orders(engine)
         return engine
-    return create_biz_engine(backend="mysql")
+    engine = create_biz_engine(backend="mysql")
+    if not _mysql_schema_ready:
+        init_biz_schema(engine)
+        _mysql_schema_ready = True
+    return engine
 
 
 # ======================== SQL 只读守卫 ========================

@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.engine import URL
 from sqlalchemy.pool import NullPool
 
@@ -218,8 +218,19 @@ def _ddl_statements(dialect_name: str) -> list[str]:
     ]
 
 
+_ORDERS_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("tenant_id", "VARCHAR(64) NOT NULL DEFAULT 'default'"),
+    ("sku_code", "VARCHAR(64) NOT NULL DEFAULT ''"),
+    ("channel", "VARCHAR(32) NOT NULL DEFAULT 'taobao'"),
+    ("paid_amount", "DECIMAL(10, 2) NOT NULL DEFAULT 0"),
+    ("warehouse_id", "VARCHAR(32) NOT NULL DEFAULT 'WH-EAST'"),
+    ("is_test", "INT NOT NULL DEFAULT 0"),
+    ("updated_at", "VARCHAR(32) NOT NULL DEFAULT ''"),
+)
+
+
 def init_biz_schema(engine: Engine) -> None:
-    """幂等初始化 B 端多源业务表结构。"""
+    """幂等初始化 B 端多源业务表结构（含旧版 orders 表的增量列迁移）。"""
     dialect = engine.dialect.name
     with engine.begin() as conn:
         for stmt in _ddl_statements(dialect):
@@ -232,6 +243,11 @@ def init_biz_schema(engine: Engine) -> None:
                     pass
             else:
                 conn.execute(text(sql))
+
+        existing_cols = {col["name"] for col in inspect(conn).get_columns("orders")}
+        for col_name, col_def in _ORDERS_MIGRATION_COLUMNS:
+            if col_name not in existing_cols:
+                conn.execute(text(f"ALTER TABLE orders ADD COLUMN {col_name} {col_def}"))
 
 
 _DEMO_ORDERS = [

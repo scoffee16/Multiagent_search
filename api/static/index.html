@@ -448,6 +448,8 @@ let fileRefreshTimer = null;
 
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
+const APP_BASE = location.pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '');
+const apiUrl = path => `${APP_BASE}${path.startsWith('/') ? path : '/' + path}`;
 
 const tagMap = {
   session_created: { dot:'s', tag:'s', text:'会话' },
@@ -506,7 +508,7 @@ function attachSessionSocket(session) {
   }
 
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const url = `${proto}//${location.host}/ws/${threadId}`;
+  const url = `${proto}//${location.host}${APP_BASE}/ws/${threadId}`;
   const ws = new WebSocket(url);
   ws.onopen = () => { updateWSStatus(); };
   ws.onmessage = (e) => {
@@ -971,7 +973,7 @@ async function sendTask() {
     }
     const payload = { query };
     if (continueThreadId) payload.thread_id = continueThreadId;   // 关键：带上原会话的 thread_id
-    const res = await fetch('/api/task', {
+    const res = await fetch(apiUrl('/api/task'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
@@ -1065,7 +1067,7 @@ function scheduleFileRefresh() {
 async function refreshFiles() {
   const list = $('#fileList');
   try {
-    const res = await fetch('/api/files');
+    const res = await fetch(apiUrl('/api/files'));
     const d = await res.json();
     if (d.error || !d.files || d.files.length === 0) {
       list.innerHTML = `<div class="empty-state"><div class="icon">📂</div><div>还未生成文件</div></div>`;
@@ -1126,7 +1128,7 @@ async function refreshMemory() {
   const list = $('#memoryList');
   if (!list) return;
   try {
-    const res = await fetch('/api/memory?limit=20');
+    const res = await fetch(apiUrl('/api/memory?limit=20'));
     const d = await res.json();
     if (!res.ok || d.error) throw new Error();
     const mems = Array.isArray(d.memories) ? d.memories : [];
@@ -1163,7 +1165,7 @@ function memoryItemHTML(m) {
 async function deleteMemory(id) {
   const item = id ? document.getElementById('mem_' + String(id)) : null;
   try {
-    const res = await fetch('/api/memory/' + encodeURIComponent(id), { method: 'DELETE' });
+    const res = await fetch(apiUrl('/api/memory/' + encodeURIComponent(id)), { method: 'DELETE' });
     const d = await res.json();
     if (!res.ok || d.error || d.deleted === false) throw new Error();
     if (item) item.remove();
@@ -1197,7 +1199,7 @@ function fmtSize(b) {
   return b.toFixed(i > 0 ? 1 : 0) + ' ' + u[i];
 }
 function iconFor(n) { if (n.endsWith('.md')) return '📝'; if (n.endsWith('.pdf')) return '📄'; return '📎'; }
-function downloadFile(p) { window.open(`/api/download?path=${encodeURIComponent(p)}`,'_blank'); }
+function downloadFile(p) { window.open(apiUrl(`/api/download?path=${encodeURIComponent(p)}`),'_blank'); }
 
 // ── 键盘 ──
 $('#queryInput').addEventListener('keydown', e => {
@@ -1230,7 +1232,7 @@ async function runPatrolDemo() {
       seed_baseline: true,
     };
     if (scenario) payload.inject_scenario = scenario;
-    const res = await fetch('/api/patrol/run', {
+    const res = await fetch(apiUrl('/api/patrol/run'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -1250,7 +1252,7 @@ async function refreshAnomalies() {
   const list = $('#anomalyList');
   if (!list) return;
   try {
-    const res = await fetch('/api/anomalies?limit=30');
+    const res = await fetch(apiUrl('/api/anomalies?limit=30'));
     const d = await res.json();
     if (!res.ok) throw new Error();
     const tasks = Array.isArray(d.tasks) ? d.tasks : [];
@@ -1303,7 +1305,7 @@ async function decideAnomaly(taskId, decision) {
     comment = '工作台人工审批通过';
   }
   try {
-    const res = await fetch(`/api/anomalies/${encodeURIComponent(taskId)}/decide`, {
+    const res = await fetch(apiUrl(`/api/anomalies/${encodeURIComponent(taskId)}/decide`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
